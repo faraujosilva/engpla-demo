@@ -1,0 +1,154 @@
+# GitHub Actions - Deploy Application via ArgoCD
+# Triggered when apps/* values change
+name: Deploy Application
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'apps/**'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'apps/**'
+  workflow_dispatch:
+    inputs:
+      app_name:
+        description: 'Application to deploy (folder name in apps/)'
+        required: true
+        default: 'demo-app'
+
+env:
+  AWS_REGION: us-east-1
+  EKS_CLUSTER: platform-mvp-dev
+
+jobs:
+  validate:
+    name: Validate Helm Chart
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Helm
+        uses: azure/setup-helm@v4
+        with:
+          version: 'v3.14.0'
+
+      - name: Get changed apps
+        id: changed
+        uses: tj-actions/changed-files@v42
+        with:
+          files: apps/**
+
+      - name: Validate changed apps
+        if: steps.changed.outputs.any_changed == 'true'
+        run: |
+          for file in ${{ steps.changed.outputs.all_changed_files }}; do
+            # Extract app name from path (apps/APP_NAME/values.yaml)
+            APP_NAME=$(echo "$file" | cut -d'/' -f2)
+            echo "Validating $APP_NAME..."
+
+            # Helm lint
+            helm lint ./charts/app -f ./apps/$APP_NAME/values.yaml
+
+            # Template validation
+            helm template $APP_NAME ./charts/app \
+              -f ./apps/$APP_NAME/values.yaml \
+              --debug > /dev/null
+
+            echo "✅ $APP_NAME validated successfully"
+          done
+
+  deploy:
+    name: Deploy to EKS
+    needs: validate
+    runs-on: ubuntu-latest
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Update kubeconfig
+        run: |
+          aws eks update-kubeconfig --region ${{ env.AWS_REGION }} --name ${{ env.EKS_CLUSTER }}
+
+      - name: Set up Helm
+        uses: azure/setup-helm@v4
+        with:
+          version: 'v3.14.0'
+
+      - name: Get changed apps
+        id: changed
+        uses: tj-actions/changed-files@v42
+        with:
+          files: apps/**
+
+      - name: Deploy changed apps
+        if: steps.changed.outputs.any_changed == 'true'
+        run: |
+          for file in ${{ steps.changed.outputs.all_changed_files }}; do
+            APP_NAME=$(echo "$file" | cut -d'/' -f2)
+            echo "🚀 Deploying $APP_NAME..."
+
+            # Create namespace if not exists
+            kubectl create namespace $APP_NAME --dry-run=client -o yaml | kubectl apply -f -
+
+            # Deploy with Helm
+            helm upgrade --install $APP_NAME ./charts/app \
+              -f ./apps/$APP_NAME/values.yaml \
+              -n $APP_NAME \
+              --wait \
+              --timeout 5m
+
+            echo "✅ $APP_NAME deployed successfully"
+          done
+
+      - name: Deploy specific app (manual trigger)
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          APP_NAME=${{ github.event.inputs.app_name }}
+          echo "🚀 Deploying $APP_NAME (manual)..."
+
+          kubectl create namespace $APP_NAME --dry-run=client -o yaml | kubectl apply -f -
+
+          helm upgrade --install $APP_NAME ./charts/app \
+            -f ./apps/$APP_NAME/values.yaml \
+            -n $APP_NAME \
+            --wait \
+            --timeout 5m
+
+          echo "✅ $APP_NAME deployed successfully"
+
+  verify-workspace:
+    name: Verify Terraform Workspace
+    needs: deploy
+    runs-on: ubuntu-latest
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+
+    steps:
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Update kubeconfig
+        run: |
+          aws eks update-kubeconfig --region ${{ env.AWS_REGION }} --name ${{ env.EKS_CLUSTER }}
+
+      - name: Check Workspace CRs
+        run: |
+          echo "📋 Terraform Workspaces created:"
+          kubectl get workspaces -n terraform-operator-system -o wide
+
+          echo ""
+          echo "📊 Workspace status:"
+          kubectl get workspaces -n terraform-operator-system -o jsonpath='{range .items[*]}{.metadata.name}: {.status.phase}{"\n"}{end}'

@@ -1,0 +1,57 @@
+apiVersion: app.terraform.io/v1alpha2
+kind: Workspace
+metadata:
+  name: example-storage-dev
+  namespace: terraform-operator-system
+  labels:
+    environment: dev
+    resource-type: storage
+    managed-by: platform
+  annotations:
+    platform.io/owner: platform-team
+    platform.io/drift-check: enabled
+spec:
+  # HCP Terraform Organization
+  organization: plathub
+
+  # Workspace name in HCP Terraform
+  name: example-storage-dev
+
+  # Terraform version
+  terraformVersion: "1.5.0"
+
+  # Execution mode: remote, local, or agent
+  executionMode: remote
+
+  # Auto-apply after successful plan
+  applyMethod: auto
+
+  # Credentials reference
+  token:
+    secretKeyRef:
+      name: terraformcloud-credentials
+      key: token
+
+  # Terraform variables
+  terraformVariables:
+    - name: environment
+      value: "dev"
+      sensitive: false
+    - name: storage_name
+      value: "example-bucket"
+      sensitive: false
+    - name: cloud_provider
+      value: "aws"
+      sensitive: false
+
+  # Environment variables (for providers)
+  environmentVariables:
+    - name: AWS_REGION
+      value: "us-east-1"
+      sensitive: false
+
+  # Tags for organization
+  tags:
+    - platform-mvp
+    - storage
+    - dev

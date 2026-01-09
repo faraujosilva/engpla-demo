@@ -1,0 +1,3 @@
+# This directory contains generated Workspace CRs
+# Backstage templates will create files here
+# ArgoCD will sync them to the cluster automatically

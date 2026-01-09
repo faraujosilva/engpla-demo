@@ -1,0 +1,38 @@
+# HCP Terraform Operator Helm Values
+# https://github.com/hashicorp/terraform-cloud-operator/tree/main/charts/terraform-cloud-operator
+
+operator:
+  # Sync period for drift detection (1 hour as per requirements)
+  syncPeriod: 1h
+
+  # Number of workers per controller
+  workers:
+    agentPool: 1
+    module: 1
+    project: 1
+    workspace: 5
+
+# Resource limits
+resources:
+  limits:
+    cpu: 500m
+    memory: 512Mi
+  requests:
+    cpu: 100m
+    memory: 128Mi
+
+# Pod security
+podSecurityContext:
+  runAsNonRoot: true
+  seccompProfile:
+    type: RuntimeDefault
+
+# Service account
+serviceAccount:
+  create: true
+  name: terraform-operator
+
+# Metrics for monitoring
+metrics:
+  enabled: true
+  port: 8080

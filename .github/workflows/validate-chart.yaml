@@ -1,0 +1,85 @@
+# GitHub Actions - Validate Helm Chart Changes
+# Triggered when charts/* change
+name: Validate Charts
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'charts/**'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'charts/**'
+
+jobs:
+  lint:
+    name: Lint Helm Charts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Helm
+        uses: azure/setup-helm@v4
+        with:
+          version: 'v3.14.0'
+
+      - name: Lint app chart
+        run: |
+          helm lint ./charts/app
+
+      - name: Template with example values
+        run: |
+          # Test with demo-app values
+          helm template demo-app ./charts/app \
+            -f ./apps/demo-app/values.yaml \
+            --debug
+
+  test-templates:
+    name: Test Template Variations
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Helm
+        uses: azure/setup-helm@v4
+        with:
+          version: 'v3.14.0'
+
+      - name: Test - App only (no infra)
+        run: |
+          helm template test ./charts/app \
+            --set app.name=test-app \
+            --set app.team=test \
+            --set infrastructure.enabled=false
+
+      - name: Test - App with storage
+        run: |
+          helm template test ./charts/app \
+            --set app.name=test-app \
+            --set app.team=test \
+            --set infrastructure.enabled=true \
+            --set infrastructure.storage.enabled=true \
+            --set infrastructure.storage.flavor=premium
+
+      - name: Test - Full stack (storage + database + cache)
+        run: |
+          helm template test ./charts/app \
+            --set app.name=test-app \
+            --set app.team=test \
+            --set infrastructure.enabled=true \
+            --set infrastructure.storage.enabled=true \
+            --set infrastructure.database.enabled=true \
+            --set infrastructure.cache.enabled=true
+
+      - name: Verify Workspace CRs generated correctly
+        run: |
+          # Generate and check for Workspace resources
+          OUTPUT=$(helm template test ./charts/app \
+            --set app.name=test-app \
+            --set app.team=test \
+            --set infrastructure.enabled=true \
+            --set infrastructure.storage.enabled=true)
+
+          echo "$OUTPUT" | grep -q "kind: Workspace" && echo "✅ Workspace CR generated" || exit 1
+          echo "$OUTPUT" | grep -q "flavor: standard" && echo "✅ Flavor configured" || exit 1

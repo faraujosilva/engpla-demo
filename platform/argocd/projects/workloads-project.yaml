@@ -1,0 +1,43 @@
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: workloads
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  description: Developer workloads and applications
+
+  # Source repositories
+  sourceRepos:
+    - '*'
+
+  # Destination - all namespaces except system ones
+  destinations:
+    - namespace: '*'
+      server: https://kubernetes.default.svc
+
+  # Cluster resources - limited for workloads
+  clusterResourceWhitelist:
+    - group: ''
+      kind: Namespace
+
+  # Namespace resources allowed
+  namespaceResourceWhitelist:
+    - group: '*'
+      kind: '*'
+
+  # Deny system namespaces
+  namespaceResourceBlacklist:
+    - group: '*'
+      kind: '*'
+
+  # Roles for team access
+  roles:
+    - name: developer
+      description: Developer access to workloads
+      policies:
+        - p, proj:workloads:developer, applications, get, workloads/*, allow
+        - p, proj:workloads:developer, applications, sync, workloads/*, allow
+      groups:
+        - developers
